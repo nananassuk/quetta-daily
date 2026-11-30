@@ -238,6 +238,8 @@ input.fit:focus{position:relative;z-index:5;width:240px;font-size:13px!important
 .tscroll .txt tr.dayrow td{position:sticky;top:34px;z-index:2}
 .sitetag{display:inline-block;min-width:24px;padding:1px 5px;border-radius:5px;background:var(--teal-soft);color:var(--teal-deep);font-size:12px;font-weight:800;cursor:help}
 .sitetag.unk{background:var(--gold-soft);color:var(--gold-deep)}
+.ivc tr.band td{background:#EEF7F4}
+.ivc tr.band:hover td,.ivc tr:hover td{background:#E3F1EE}
 .presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .presets button{border:1px solid var(--teal);background:#fff;color:var(--teal-deep);border-radius:99px;padding:5px 12px;cursor:pointer}
 .presets button:hover{background:var(--teal-soft)}
@@ -2584,16 +2586,19 @@ async function renderInv() {
   const newCount = all.filter(isNew).length;
   const isOpen = i => ['unpaid', 'planned', 'review'].includes(i.status) && !i.voided;
   const inTab = i => ({ all: true, unpaid: isOpen(i), paid: i.status === 'paid', excluded: i.status === 'excluded' && !i.voided, void: i.voided || (IV.voidCands && IV.voidCands.has(i.id)), acct: !IV.accSel || (IV.accSel === '(계정명 없음)' ? !accOf(i) : accOf(i) === IV.accSel) })[IV.status];
-  const rank = { date: i => i.date || '', status: i => (isOpen(i) ? 0 : i.status === 'paid' ? 1 : 2), approval: i => (i.approval ? 1 : 0), account: i => (accOf(i) ? '1' + accOf(i) : '0') };
+  const rank = { date: i => i.date || '', status: i => (isOpen(i) ? 0 : i.status === 'paid' ? 1 : 2), approval: i => (i.approval ? 1 : 0), voucher: i => (i.voucher ? 1 : 0), account: i => (accOf(i) ? '1' + accOf(i) : '0') };
+  const siteIdx = i => { const k = (MCFG.ourBiz || []).findIndex(o => bizKey(o.biz) === bizKey(i.ourBiz)); return k < 0 ? 99 : k; };
   const key = rank[IV.sortCol] || rank.date;
   const list = all.filter(i => inTab(i) && (!IV.onlyNew || isNew(i)) && (!q || [i.vendorName, i.item, i.note, i.account, i.memo].some(x => String(x || '').toLowerCase().includes(q))))
-    .sort((a, b) => IV.status === 'void' ? (String(a.vendorName).localeCompare(b.vendorName) || Math.abs(num(a.total)) - Math.abs(num(b.total)) || num(b.total) - num(a.total)) : ((key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * IV.sortDir || String(a.date).localeCompare(String(b.date)) || String(a.vendorName).localeCompare(String(b.vendorName))));
+    .sort((a, b) => IV.status === 'void' ? (String(a.vendorName).localeCompare(b.vendorName) || Math.abs(num(a.total)) - Math.abs(num(b.total)) || num(b.total) - num(a.total)) : ((key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * IV.sortDir || (IV.sortCol === 'date' ? 0 : String(a.date).localeCompare(String(b.date))) || siteIdx(a) - siteIdx(b) || String(a.vendorName).localeCompare(String(b.vendorName))));
   const sum = f => all.filter(f).reduce((s, i) => s + num(i.total), 0), cnt = f => all.filter(f).length;
   const unlinked = [...new Map(all.filter(i => i.type !== '수기' && !vendorOf(i)).map(i => [bizKey(i.vendorBiz), i])).values()];
   const selList = [...IV.sel].map(id => IV.invs.find(i => i.id === id)).filter(Boolean), selSum = selList.reduce((s, i) => s + num(i.total), 0);
   const tabs = [['all', '전체'], ['unpaid', L.unpaid], ['paid', L.paid], ['excluded', L.excluded], ['void', '발행 취소'], ['acct', '계정별']];
   const types = [['all', '전체'], ['세금계산서', '세금계산서'], ['계산서', '계산서'], ...(base.some(i => invType(i) === '수기') ? [['수기', '수기']] : [])];
   const accs = {}; all.forEach(i => { const a = accOf(i) || '(계정명 없음)'; accs[a] = (accs[a] || 0) + 1; });
+  const keepTop = IV.resetScroll ? 0 : ((el.querySelector && el.querySelector('.tscroll')) || {}).scrollTop || 0, keepY = IV.resetScroll ? null : window.scrollY;
+  IV.resetScroll = false;
   const arrow = c => `<button class="thsort" data-isort="${c}">${IV.sortCol === c ? (IV.sortDir > 0 ? '▲' : '▼') : '△'}</button>`;
   el.innerHTML = `
   <div class="dayhead">
@@ -2628,14 +2633,16 @@ async function renderInv() {
     <thead><tr><th class="c-sel"><input type="checkbox" id="ivSelAll" aria-label="이 페이지 처리 대상 모두 선택"></th>
       <th class="c-date">작성 ${arrow('date')}</th><th class="c-site">사업장</th><th class="c-vend">거래처</th><th>품목${IV.kind === 'buy' ? ' <span class="hint" style="font-weight:400">(이체 메모)</span>' : ''}</th><th class="num c-amt">합계금액</th><th class="num c-amt">공급가액</th><th class="num c-tax">세액</th>
       <th class="c-chk">${IV.kind === 'sell' ? '입금' : '기지급'} ${arrow('status')}</th><th class="c-chk">품의서 ${arrow('approval')}</th>
-      <th class="c-fit">계정명 ${arrow('account')}</th><th class="c-chk">전표</th><th class="c-chk">${L.excluded}</th><th class="c-chk">발행취소</th></tr></thead>
-    <tbody>${list.length ? list.map(invRowHtml).join('') : `<tr><td colspan="15" class="empty">${all.length ? '조건에 맞는 계산서가 없어요.' : '이 달 세금계산서가 아직 없어요. 위에서 세금계산서 엑셀을 업로드하세요.'}</td></tr>`}</tbody>
+      <th class="c-fit">계정명 ${arrow('account')}</th><th class="c-chk">전표 ${arrow('voucher')}</th><th class="c-chk">${L.excluded}</th><th class="c-chk">발행취소</th></tr></thead>
+    <tbody>${list.length ? (() => { let band = 0, prev = null; return list.map(i => { const g = `${i.date}|${bizKey(i.ourBiz)}`; if (prev !== null && g !== prev) band ^= 1; prev = g; return invRowHtml(i).replace('<tr class="', `<tr class="${band ? 'band ' : ''}`); }).join(''); })() : `<tr><td colspan="15" class="empty">${all.length ? '조건에 맞는 계산서가 없어요.' : '이 달 세금계산서가 아직 없어요. 위에서 세금계산서 엑셀을 업로드하세요.'}</td></tr>`}</tbody>
   </table></div>
   ${IV.status === 'void' ? `<p class="hint" style="margin:8px 4px">마이너스 계산서와 같은 업체·같은 금액의 원래 계산서를 모아 보여줘요. 자동으로 빼지 않으니, 확인하고 <b>발행취소</b>나 <b>기지급</b>을 체크해 주세요.</p>` : ''}
   <p class="hint" style="margin:6px 4px">${list.length}건</p>
   ${IV.kind === 'buy' ? batchesHtml() : ''}
   ${uploadsHtml()}`;
   fitInputs(el);
+  const sc = el.querySelector && el.querySelector('.tscroll'); if (sc) sc.scrollTop = keepTop;
+  if (keepY !== null && window.scrollTo) window.scrollTo(0, keepY);
   askUnknownSites();
 }
 /* 설정에 없는 우리 사업장(공급받는/공급하는 쪽) 사업자번호가 보이면 등록 창 */
@@ -2810,12 +2817,12 @@ function batchesHtml() {
 const ivEl = document.getElementById('v-inv');
 ivEl.addEventListener('click', async e => {
   const t = e.target;
-  const kb = t.closest('#ivKind button'); if (kb) { IV.kind = kb.dataset.k; IV.status = 'all'; IV.page = 0; IV.sel.clear(); return renderInv(); }
+  const kb = t.closest('#ivKind button'); if (kb) { IV.resetScroll = true; IV.kind = kb.dataset.k; IV.status = 'all'; IV.page = 0; IV.sel.clear(); return renderInv(); }
   const pg = t.closest('#ivPager [data-pg]'); if (pg && !pg.disabled) { IV.page = +pg.dataset.pg; await renderInv(); return document.querySelector('#v-inv .ivt')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
-  const sb = t.closest('#ivStatus button'); if (sb) { IV.status = sb.dataset.s; IV.page = 0; if (IV.status !== 'acct') IV.accSel = null; return renderInv(); }
-  const tb2 = t.closest('#ivType button'); if (tb2) { IV.typeF = tb2.dataset.t; IV.page = 0; return renderInv(); }
-  const ac = t.closest('[data-acc]'); if (ac) { IV.accSel = IV.accSel === ac.dataset.acc ? null : ac.dataset.acc; IV.page = 0; return renderInv(); }
-  const so = t.closest('[data-isort]'); if (so) { const c = so.dataset.isort; if (IV.sortCol === c) IV.sortDir = -IV.sortDir; else { IV.sortCol = c; IV.sortDir = 1; } IV.page = 0; return renderInv(); }
+  const sb = t.closest('#ivStatus button'); if (sb) { IV.resetScroll = true; IV.status = sb.dataset.s; IV.page = 0; if (IV.status !== 'acct') IV.accSel = null; return renderInv(); }
+  const tb2 = t.closest('#ivType button'); if (tb2) { IV.resetScroll = true; IV.typeF = tb2.dataset.t; IV.page = 0; return renderInv(); }
+  const ac = t.closest('[data-acc]'); if (ac) { IV.resetScroll = true; IV.accSel = IV.accSel === ac.dataset.acc ? null : ac.dataset.acc; IV.page = 0; return renderInv(); }
+  const so = t.closest('[data-isort]'); if (so) { IV.resetScroll = true; const c = so.dataset.isort; if (IV.sortCol === c) IV.sortDir = -IV.sortDir; else { IV.sortCol = c; IV.sortDir = 1; } IV.page = 0; return renderInv(); }
   if (t.id === 'ivRematch') return busy(async () => { await loadInvData(); await doMatch(); renderInv(); });
   if (t.id === 'ivCfgBtn') { IV.showCfg = !IV.showCfg; return renderInv(); }
   if (t.id === 'ivBatchReg') { IV.batchReg = !IV.batchReg; return renderInv(); }
@@ -2898,10 +2905,10 @@ ivEl.addEventListener('click', async e => {
 });
 ivEl.addEventListener('change', async e => {
   const t = e.target;
-  if (t.id === 'ivYm' && t.value) { IV.ym = t.value; IV.invs = null; IV.page = 0; return renderInv(); }
+  if (t.id === 'ivYm' && t.value) { IV.resetScroll = true; IV.ym = t.value; IV.invs = null; IV.page = 0; return renderInv(); }
   if (t.id === 'ivFile' && t.files.length) return busy(() => parseInvFiles([...t.files]));
   if (t.id === 'ivSort') { IV.sortBy = t.value; IV.page = 0; return renderInv(); }
-  if (t.id === 'ivOnlyNew') { IV.onlyNew = t.checked; IV.page = 0; return renderInv(); }
+  if (t.id === 'ivOnlyNew') { IV.resetScroll = true; IV.onlyNew = t.checked; IV.page = 0; return renderInv(); }
   if (['paidchk', 'exclchk', 'voidchk', 'vouchk'].includes(t.dataset.iv)) return invCheck(t);
   if (t.dataset.iv === 'approval' && t.checked && !accOf(IV.invs.find(i => i.id === t.dataset.id) || {})) { t.checked = false; return toast('계정명을 먼저 입력해 주세요 · 품의서 체크는 계정명 확인까지 한 걸로 봐요'); }
   if (t.dataset.iv === 'approval') { const inv = IV.invs.find(i => i.id === t.dataset.id); return busy(async () => { await setInv(inv, { approval: t.checked ? { by: S.user.email, at: Date.now() } : null }); toast(t.checked ? '품의서 확인을 체크했어요' : '체크를 풀었어요'); renderInv(); }); }
