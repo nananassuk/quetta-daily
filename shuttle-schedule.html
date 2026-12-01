@@ -49,6 +49,44 @@ input,select{background:var(--surface);border:1px solid var(--line);border-radiu
 .date-title small{display:block;font-size:14px;font-weight:500;color:var(--muted);letter-spacing:0;margin-top:4px}
 .date-nav{display:flex;gap:6px;align-items:center}
 .date-nav input{width:150px}
+.tabs{display:inline-flex;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;margin:-8px 0 18px}
+.tabs button{border:0;background:transparent;padding:7px 16px;border-radius:7px;font-weight:500;color:var(--muted)}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--surface)}
+.range-wrap{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
+table.range-table{min-width:0;font-size:14px}
+.range-table th,.range-table td{text-align:center;padding:8px 4px}
+.range-table thead th{font-size:13px;line-height:1.2}
+.range-table thead th small{display:block;font-weight:400}
+.range-table thead th.am{color:var(--am)} .range-table thead th.pm{color:var(--pm)}
+.range-table tbody tr{cursor:pointer}
+.range-table tbody tr:hover{background:var(--bg)}
+.range-table tbody th{text-align:left;padding-left:12px;white-space:nowrap}
+.range-table .dbtn{border:0;background:none;padding:0;font-weight:500}
+.range-table tr.we .dbtn{color:var(--danger)}
+.range-table tr.today th .dbtn::after{content:"오늘";font-size:11px;font-weight:700;margin-left:6px;padding:1px 6px;border-radius:99px;background:var(--ink);color:var(--surface)}
+.range-table td b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.range-table td b.zero{color:var(--off);font-weight:500}
+.range-table td small{display:block;font-size:11px;color:var(--muted);white-space:nowrap}
+.range-table td.off{color:var(--off);font-size:12px;background:var(--bg)}
+.range-table td.mine{box-shadow:0 0 0 2px var(--c) inset;border-radius:6px}
+.range-table td.am{--c:var(--am)} .range-table td.pm{--c:var(--pm)}
+.range-table td em{display:block;font-style:normal;font-size:11px;font-weight:700;color:var(--c)}
+.month-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:13px;color:var(--muted)}
+.month-bar .lg-am{color:var(--am);font-weight:700} .month-bar .lg-pm{color:var(--pm);font-weight:700}
+.month{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.month .mh{text-align:center;font-size:13px;color:var(--muted);padding:4px 0}
+.month .mh.sun,.month .mh.sat{color:var(--danger)}
+.mday{display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:6px;border-radius:10px;min-height:86px;text-align:left}
+.mday .dn{font-weight:700;font-size:14px}
+.mday.we .dn{color:var(--danger)}
+.mday.today{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink) inset}
+.mday .mg{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:auto}
+.mday .mg i{font-style:normal;font-size:12px;text-align:center;border-radius:4px;padding:1px 0;font-variant-numeric:tabular-nums}
+.mday .mg i.am{background:var(--am-soft);color:var(--ink)} .mday .mg i.pm{background:var(--pm-soft);color:var(--ink)}
+.mday .mg i.off{background:transparent;color:var(--off);text-decoration:line-through}
+.mday .mg i.mine{box-shadow:0 0 0 2px var(--ink) inset;font-weight:700}
+.mblank{min-height:86px}
+@media (max-width:640px){ .mday{min-height:72px;padding:4px} .mblank{min-height:72px} .mday .mg i{font-size:11px} .tabs button{padding:7px 12px} }
 
 .notice{background:var(--surface);border:1px solid var(--danger);border-radius:12px;padding:14px 16px;margin:16px 0;color:var(--danger)}
 
@@ -187,6 +225,11 @@ dialog .done{font-size:15px;line-height:1.6;margin:0 0 12px}
       <button id="nextDay" aria-label="다음날">›</button>
       <button id="todayBtn">오늘</button>
     </div>
+  </div>
+  <div class="tabs" role="tablist" aria-label="보기 방식">
+    <button role="tab" data-view="day" aria-selected="false">당일</button>
+    <button role="tab" data-view="2w" aria-selected="true">2주</button>
+    <button role="tab" data-view="month" aria-selected="false">월</button>
   </div>
 
   <div id="board"></div>
@@ -506,7 +549,8 @@ const dref = (name, ...ids) => doc(db, ...ROOT, name, ...ids);
 const auth2 = getAuth(initializeApp(firebaseConfig, "secondary"));
 
 const state = {
-  date: today(), me: null, config: structuredClone(DEFAULT_CONFIG),
+  date: today(), view: "2w", me: null, config: structuredClone(DEFAULT_CONFIG),
+  rDays: {}, rBookings: [], rGuests: [], monthLoading: false,
   day: {}, bookings: [], guestBookings: [], guestContacts: {}, logs: [], myBookings: [], directory: {}, adminDir: {}, contacts: {}, users: [],
   rangeDays: { r:{}, a:{}, g:{} }
 };
@@ -561,16 +605,87 @@ function renderWho(){
   $("#who").innerHTML = `<span class="name">${esc(name)}</span>${me.role !== "driver" ? `<span class="role">${roleLabel}</span>` : ""}
     ${me.role !== "driver" ? '<button id="pwBtn">비밀번호 변경</button>' : ""}<button id="logoutBtn">로그아웃</button>`;
 }
+function rangeOf(){
+  if (state.view === "2w") return [state.date, addDays(state.date, 13)];
+  if (state.view === "month"){
+    const d = parseYmd(state.date);
+    return [ymd(new Date(d.getFullYear(), d.getMonth(), 1)), ymd(new Date(d.getFullYear(), d.getMonth()+1, 0))];
+  }
+  return [state.date, state.date];
+}
+const shortDate = s => { const d = parseYmd(s); return `${d.getMonth()+1}월 ${d.getDate()}일`; };
 function renderDate(){
-  $("#dateTitle").innerHTML = `${fmtDate(state.date)}<small>${state.date === today() ? "오늘 운행" : "선택한 날짜의 운행"}</small>`;
+  const [a, b] = rangeOf();
+  let title, sub;
+  if (state.view === "2w"){ title = `${shortDate(a)} ~ ${shortDate(b)}`; sub = a === today() ? "오늘부터 2주 운행 현황" : "선택한 2주 운행 현황"; }
+  else if (state.view === "month"){ const d = parseYmd(a); title = `${d.getFullYear()}년 ${d.getMonth()+1}월`; sub = "한 달 운행 현황"; }
+  else { title = fmtDate(state.date); sub = state.date === today() ? "오늘 운행" : "선택한 날짜의 운행"; }
+  $("#dateTitle").innerHTML = `${title}<small>${sub}</small>`;
   $("#dateInput").value = state.date;
+  const unit = { day:"하루", "2w":"2주", month:"한 달" }[state.view];
+  $("#prevDay").setAttribute("aria-label", `이전 ${unit}`); $("#nextDay").setAttribute("aria-label", `다음 ${unit}`);
+  document.querySelectorAll(".tabs [data-view]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === state.view)));
 }
 
 /* ===== 화면: 운행 보드 ===== */
 function renderBoard(){
+  if (state.view === "2w") return renderTwoWeeks();
+  if (state.view === "month") return renderMonth();
   $("#board").innerHTML = [["am","출근"],["pm","퇴근"]].map(([dir,label]) =>
     `<section class="group ${dir}"><h2>${label}</h2><div class="slots">${SLOTS.filter(s=>s.dir===dir).map(slotCard).join("")}</div></section>`
   ).join("");
+}
+/* 기간 보기: 날짜, 편별 인원 */
+function rangeCount(date, slotId){
+  const me = state.me;
+  const regs = state.rBookings.filter(b => b.date === date && b.slot === slotId && state.directory[b.uid]);
+  const all = [...regs, ...state.rGuests.filter(g => g.date === date && g.slot === slotId)];
+  return {
+    run: slotCfgFrom(state.rDays[date], slotId).run,
+    n: all.length,
+    t: all.filter(x => x.stop === "terminal").length,
+    st: all.filter(x => x.stop === "station").length,
+    mine: me?.role === "rider" ? regs.find(b => b.uid === me.uid) : null
+  };
+}
+function renderTwoWeeks(){
+  const [a, b] = rangeOf(); const rows = []; const t0 = today();
+  for (let cur = a; cur <= b; cur = addDays(cur, 1)){
+    const d = parseYmd(cur), w = d.getDay();
+    const cells = SLOTS.map(s => {
+      const c = rangeCount(cur, s.id);
+      if (!c.run) return `<td class="off ${s.dir}">미운행</td>`;
+      return `<td class="${s.dir} ${c.mine ? "mine" : ""}"><b class="${c.n ? "" : "zero"}">${c.n}</b>${c.n ? `<small>터미널 ${c.t}, 이천역 ${c.st}</small>` : ""}${c.mine ? `<em>내 신청</em>` : ""}</td>`;
+    }).join("");
+    rows.push(`<tr data-goto="${cur}" class="${cur === t0 ? "today" : ""} ${w === 0 || w === 6 ? "we" : ""}">
+      <th><button class="dbtn" data-goto="${cur}" aria-label="${fmtDate(cur)} 상세 보기">${d.getMonth()+1}/${d.getDate()} ${WEEK[w]}</button></th>${cells}</tr>`);
+  }
+  $("#board").innerHTML = `<div class="range-wrap"><table class="range-table">
+    <thead><tr><th style="text-align:left;padding-left:12px">날짜</th>${SLOTS.map(s => `<th class="${s.dir}">${s.time}<small>${s.dir === "am" ? "출근" : "퇴근"}</small></th>`).join("")}</tr></thead>
+    <tbody>${rows.join("")}</tbody></table></div>
+    <p class="desc" style="margin-top:8px">날짜를 누르면 그날의 노선과 명단을 볼 수 있어요.</p>`;
+}
+function renderMonth(){
+  const [a, b] = rangeOf(); const t0 = today();
+  const offset = (parseYmd(a).getDay() + 6) % 7;
+  const heads = ["월","화","수","목","금","토","일"].map((w,i) => `<div class="mh ${i===5?"sat":i===6?"sun":""}">${w}</div>`).join("");
+  const blanks = Array.from({ length: offset }, () => `<div class="mblank"></div>`).join("");
+  const days = [];
+  for (let cur = a; cur <= b; cur = addDays(cur, 1)){
+    const d = parseYmd(cur), w = d.getDay();
+    const cells = SLOTS.map(s => {
+      const c = rangeCount(cur, s.id);
+      if (!c.run) return `<i class="off" title="${s.time} 미운행">${s.time.replace(/^0/,"")}</i>`;
+      return `<i class="${s.dir} ${c.mine ? "mine" : ""}" title="${s.time} ${c.n}명">${c.n}</i>`;
+    }).join("");
+    days.push(`<button class="mday ${cur === t0 ? "today" : ""} ${w === 0 || w === 6 ? "we" : ""}" data-goto="${cur}" aria-label="${fmtDate(cur)} 상세 보기"><span class="dn">${d.getDate()}</span><span class="mg">${cells}</span></button>`);
+  }
+  $("#board").innerHTML = `<div class="month-bar">
+      <span><span class="lg-am">윗줄 출근</span> 07:30, 09:30 &nbsp; <span class="lg-pm">아랫줄 퇴근</span> 17:00, 19:00 &nbsp; 숫자는 신청 인원, 취소선은 미운행</span>
+      <button id="monthRefresh">${state.monthLoading ? "불러오는 중..." : "새로고침"}</button>
+    </div>
+    <div class="month">${heads}${blanks}${days.join("")}</div>
+    <p class="desc" style="margin-top:8px">날짜를 누르면 그날의 노선과 명단을 볼 수 있어요.</p>`;
 }
 function slotCard(s){
   const c = slotCfg(s.id);
@@ -856,11 +971,58 @@ function attachRoleSubs(){
 }
 
 /* ===== 날짜 이동 ===== */
-function setDate(s){ if (!s) return; state.date = s; renderDate(); renderBoard(); renderAdminDay(true); subscribeDate(); }
-$("#prevDay").onclick = () => setDate(addDays(state.date, -1));
-$("#nextDay").onclick = () => setDate(addDays(state.date, 1));
+let unsubRange = [], rangeToken = 0;
+function subscribeRange(){
+  unsubRange.forEach(f => f()); unsubRange = [];
+  state.rDays = {}; state.rBookings = []; state.rGuests = [];
+  const token = ++rangeToken;
+  if (!CONFIGURED || state.view === "day") return;
+  const [a, b] = rangeOf();
+  const qDays = query(col("days"), where(documentId(), ">=", a), where(documentId(), "<=", b));
+  const qBook = query(col("bookings"), where("date", ">=", a), where("date", "<=", b));
+  const qGuest = query(col("guestBookings"), where("date", ">=", a), where("date", "<=", b));
+  if (state.view === "2w"){
+    /* 2주: 실시간 */
+    unsubRange.push(onSnapshot(qDays, s => { state.rDays = {}; s.forEach(d => state.rDays[d.id] = d.data()); renderBoard(); }, fail));
+    unsubRange.push(onSnapshot(qBook, s => { state.rBookings = s.docs.map(d => d.data()); renderBoard(); }, fail));
+    unsubRange.push(onSnapshot(qGuest, s => { state.rGuests = s.docs.map(d => d.data()); renderBoard(); }, fail));
+    return;
+  }
+  /* 월: 한 번 불러오고 새로고침 버튼으로 갱신 (읽기 사용량 절약) */
+  state.monthLoading = true; renderBoard();
+  Promise.all([getDocs(qDays), getDocs(qBook), getDocs(qGuest)]).then(([ds, bs, gs]) => {
+    if (token !== rangeToken) return;
+    state.rDays = {}; ds.forEach(d => state.rDays[d.id] = d.data());
+    state.rBookings = bs.docs.map(d => d.data());
+    state.rGuests = gs.docs.map(d => d.data());
+  }).catch(fail).finally(() => { if (token === rangeToken){ state.monthLoading = false; renderBoard(); } });
+}
+function setDate(s){
+  if (!s) return; state.date = s;
+  renderDate(); renderBoard(); renderAdminDay(true); subscribeDate(); subscribeRange();
+}
+function setView(v, date){
+  state.view = v;
+  if (date) state.date = date;
+  else if (v === "2w" && state.date < today()) state.date = today();
+  setDate(state.date);
+  window.scrollTo({ top: 0 });
+}
+function stepDate(dir){
+  if (state.view === "2w") return setDate(addDays(state.date, 14 * dir));
+  if (state.view === "month"){ const d = parseYmd(state.date); return setDate(ymd(new Date(d.getFullYear(), d.getMonth() + dir, 1))); }
+  setDate(addDays(state.date, dir));
+}
+$("#prevDay").onclick = () => stepDate(-1);
+$("#nextDay").onclick = () => stepDate(1);
 $("#todayBtn").onclick = () => setDate(today());
 $("#dateInput").onchange = e => setDate(e.target.value);
+document.querySelectorAll(".tabs [data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
+$("#board").addEventListener("click", e => {
+  if (e.target.closest("#monthRefresh")) return subscribeRange();
+  const g = e.target.closest("[data-goto]");
+  if (g && !e.target.closest("[data-act]")) setView("day", g.dataset.goto);
+});
 
 /* ===== 로그인 ===== */
 let loginMode = null, loginAcad = null, loginUid = null;
@@ -1449,6 +1611,7 @@ if (!CONFIGURED) $("#setupNotice").hidden = false;
 subscribePublic();
 renderAll();
 subscribeDate();
+subscribeRange();
 setInterval(() => { if (!document.querySelector(".mine button:focus")) renderBoard(); }, 60000);
 </script>
 </body>
